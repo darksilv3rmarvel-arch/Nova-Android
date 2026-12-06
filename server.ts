@@ -815,6 +815,11 @@ export async function createNovaApp(options: CreateNovaAppOptions = {}) {
     reason: string;
   }
 
+  const githubReleasePositiveCache = new Map<
+    string,
+    { expiresAt: number; payload: ResolvedAndroidRelease }
+  >();
+
   const resolveAndroidApkRelease = async (req: Request): Promise<ResolvedAndroidRelease> => {
     try {
       const rawRepoParam = typeof req.query.repo === 'string' ? req.query.repo.trim() : '';
@@ -879,19 +884,125 @@ export async function createNovaApp(options: CreateNovaAppOptions = {}) {
         ghHeaders.Authorization = `Bearer ${releaseToken}`;
       }
 
+      const queryPublicGithubReleaseFallback = async (
+        owner: string,
+        repo: string,
+        tag?: string
+      ): Promise<ResolvedAndroidRelease | null> => {
+        try {
+          let resolvedTag = tag || '';
+          if (!resolvedTag) {
+            const latestResp = await fetch(
+              `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/latest`,
+              {
+                redirect: 'manual',
+                headers: { 'User-Agent': 'nova-ai-release-checker' },
+                signal: AbortSignal.timeout(7000),
+              }
+            );
+            const loc = latestResp.headers.get('location') || '';
+            const tagMarker = '/releases/tag/';
+            const idx = loc.indexOf(tagMarker);
+            if (idx === -1) return null;
+            resolvedTag = decodeURIComponent(loc.slice(idx + tagMarker.length).split(/[?#]/)[0] || '').trim();
+            if (!resolvedTag) return null;
+          }
+
+          const assetsResp = await fetch(
+            `https://github.com/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/releases/expanded_assets/${encodeURIComponent(resolvedTag)}`,
+            {
+              headers: { 'User-Agent': 'nova-ai-release-checker' },
+              signal: AbortSignal.timeout(7000),
+            }
+          );
+          if (!assetsResp.ok) return null;
+          const html = await assetsResp.text();
+          const expectedPrefix = `/${owner}/${repo}/releases/download/`.toLowerCase();
+          const hrefRegex = /href=["']([^"']+\.apk)["']/gi;
+          let matchedApkPath: string | null = null;
+          let match: RegExpExecArray | null;
+          while ((match = hrefRegex.exec(html)) !== null) {
+            const candidate = match[1];
+            if (candidate && candidate.toLowerCase().startsWith(expectedPrefix)) {
+              matchedApkPath = candidate;
+              break;
+            }
+          }
+          const releasePageUrl = `https://github.com/${owner}/${repo}/releases/tag/${encodeURIComponent(resolvedTag)}`;
+          if (!matchedApkPath) {
+            return {
+              statusCode: 200,
+              available: false,
+              verified: true,
+              configured: true,
+              version: resolvedTag,
+              downloadUrl: null,
+              releasePageUrl,
+              assetName: null,
+              sizeBytes: null,
+              publishedAt: null,
+              reason: 'no_apk_asset',
+            };
+          }
+          return {
+            statusCode: 200,
+            available: true,
+            verified: true,
+            configured: true,
+            version: resolvedTag,
+            downloadUrl: `https://github.com${matchedApkPath}`,
+            releasePageUrl,
+            assetName: path.posix.basename(matchedApkPath) || 'nova-ai.apk',
+            sizeBytes: null,
+            publishedAt: null,
+            reason: 'ok',
+          };
+        } catch {
+          return null;
+        }
+      };
+
       const queryGithubRelease = async (
         owner: string,
         repo: string,
         tag?: string
       ): Promise<ResolvedAndroidRelease> => {
+        const cacheKey = `${owner}/${repo}@${tag || 'latest'}`.toLowerCase();
+        const cached = githubReleasePositiveCache.get(cacheKey);
+        if (cached && cached.expiresAt > Date.now()) {
+          return cached.payload;
+        }
+
         const apiEndpoint = tag
           ? `https://api.github.com/repos/${owner}/${repo}/releases/tags/${encodeURIComponent(tag)}`
           : `https://api.github.com/repos/${owner}/${repo}/releases/latest`;
-        const ghResp = await fetch(apiEndpoint, {
+        let ghResp = await fetch(apiEndpoint, {
           headers: ghHeaders,
           signal: AbortSignal.timeout(7000),
         });
+        if ((ghResp.status === 401 || ghResp.status === 403) && ghHeaders.Authorization) {
+          const publicHeaders: Record<string, string> = {
+            Accept: ghHeaders.Accept,
+            'User-Agent': ghHeaders['User-Agent'],
+          };
+          ghResp = await fetch(apiEndpoint, {
+            headers: publicHeaders,
+            signal: AbortSignal.timeout(7000),
+          });
+        }
         if (!ghResp.ok) {
+          if (ghResp.status === 401 || ghResp.status === 403 || ghResp.status === 429) {
+            const webFallback = await queryPublicGithubReleaseFallback(owner, repo, tag);
+            if (webFallback) {
+              if (webFallback.available) {
+                githubReleasePositiveCache.set(cacheKey, {
+                  expiresAt: Date.now() + 60_000,
+                  payload: webFallback,
+                });
+              }
+              return webFallback;
+            }
+          }
           return {
             statusCode: 200,
             available: false,
@@ -942,7 +1053,7 @@ export async function createNovaApp(options: CreateNovaAppOptions = {}) {
           };
         }
 
-        return {
+        const resolvedPayload: ResolvedAndroidRelease = {
           statusCode: 200,
           available: true,
           verified: true,
@@ -955,6 +1066,11 @@ export async function createNovaApp(options: CreateNovaAppOptions = {}) {
           publishedAt: release.published_at || null,
           reason: 'ok',
         };
+        githubReleasePositiveCache.set(cacheKey, {
+          expiresAt: Date.now() + 60_000,
+          payload: resolvedPayload,
+        });
+        return resolvedPayload;
       };
 
       // Case 1: owner/repo shorthand or base GitHub repo URL (supports optional .git suffix)

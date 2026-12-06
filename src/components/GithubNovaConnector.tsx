@@ -704,7 +704,7 @@ export const GithubNovaConnector: React.FC<GithubNovaConnectorProps> = ({ onRepo
                           Collega in 1 passaggio con Token GitHub (oppure OAuth App) in Studio Secrets
                         </p>
                         <p className="mt-0.5 text-amber-100/80">
-                          Metodo più rapido: crea su GitHub un <strong>Fine-grained Personal Access Token</strong> solo su <code className="font-mono">Nova-Android</code> con permessi <code className="font-mono">Contents: Read &amp; Write</code> e <code className="font-mono">Actions: Read &amp; Write</code>, salvalo in AI Studio → Settings → Secrets come <code className="font-mono">GITHUB_SYNC_TOKEN</code> e premi <strong>Ricontrolla</strong>. In alternativa puoi configurare OAuth con <code className="font-mono">GITHUB_CLIENT_ID</code> e <code className="font-mono">GITHUB_CLIENT_SECRET</code>:
+                          Metodo più rapido: crea su GitHub un <strong>Fine-grained Personal Access Token</strong> solo su <code className="font-mono">Nova-Android</code> con permessi <code className="font-mono">Contents: Read &amp; Write</code>, <code className="font-mono">Workflows: Read &amp; Write</code> e <code className="font-mono">Actions: Read &amp; Write</code>, salvalo in AI Studio → Settings → Secrets come <code className="font-mono">GITHUB_SYNC_TOKEN</code> e premi <strong>Ricontrolla</strong>. In alternativa puoi configurare OAuth con <code className="font-mono">GITHUB_CLIENT_ID</code> e <code className="font-mono">GITHUB_CLIENT_SECRET</code>:
                         </p>
                       </div>
                     </div>

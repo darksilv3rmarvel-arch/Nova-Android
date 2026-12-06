@@ -95,6 +95,9 @@ export function useAppUpdates(user: User | null) {
     useState<DownloadProgressEvent | null>(null);
   const [installError, setInstallError] = useState<string | null>(null);
   const [postUpdateMessage, setPostUpdateMessage] = useState<string | null>(null);
+  const [lastCheckedAt, setLastCheckedAt] = useState<string | null>(null);
+  const [webUpdateReady, setWebUpdateReady] = useState(false);
+  const [isApplyingWebUpdate, setIsApplyingWebUpdate] = useState(false);
 
   const installedRef = useRef<InstalledAppVersionInfo | null>(null);
   installedRef.current = installedVersion;
@@ -153,35 +156,80 @@ export function useAppUpdates(user: User | null) {
   );
 
   const checkForUpdates = useCallback(async () => {
-    if (!user) return;
     setIsChecking(true);
     try {
-      const info = installedRef.current || (await refreshInstalledVersion());
-      const params = new URLSearchParams({
-        installedVersionCode: String(info.versionCode),
-        installedVersionName: info.versionName,
-      });
-      const resp = await authorizedFetch(
-        apiUrl(`/api/updates/latest?${params.toString()}`),
-        { cache: 'no-store' }
-      );
-      if (resp.ok) {
-        const data = (await resp.json()) as {
-          hasApprovedRelease?: boolean;
-          approvedRelease?: ApprovedUpdateRelease | null;
-          updateAvailable?: boolean;
-        };
-        if (data.hasApprovedRelease && data.approvedRelease) {
-          setApprovedRelease(data.approvedRelease);
-          setUpdateAvailable(isNewerVersion(data.approvedRelease, info));
+      const info = await refreshInstalledVersion();
+
+      if (!isNativeAndroid() && typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        try {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          for (const reg of regs) {
+            await reg.update().catch(() => undefined);
+            if (reg.waiting) {
+              setWebUpdateReady(true);
+            }
+          }
+        } catch {
+          // Non-blocking Service Worker check
         }
       }
+
+      if (user) {
+        const params = new URLSearchParams({
+          installedVersionCode: String(info.versionCode),
+          installedVersionName: info.versionName,
+        });
+        const resp = await authorizedFetch(
+          apiUrl(`/api/updates/latest?${params.toString()}`),
+          { cache: 'no-store' }
+        );
+        if (resp.ok) {
+          const data = (await resp.json()) as {
+            hasApprovedRelease?: boolean;
+            approvedRelease?: ApprovedUpdateRelease | null;
+          };
+          if (data.hasApprovedRelease && data.approvedRelease) {
+            setApprovedRelease(data.approvedRelease);
+            setUpdateAvailable(isNewerVersion(data.approvedRelease, info));
+          }
+        }
+      }
+
+      setLastCheckedAt(new Date().toISOString());
     } catch {
       // Offline check failure leaves current known state intact
     } finally {
       setIsChecking(false);
     }
   }, [user, refreshInstalledVersion]);
+
+  const applyWebUpdate = useCallback(async () => {
+    if (isNativeAndroid()) return;
+    setIsApplyingWebUpdate(true);
+    try {
+      if (typeof navigator !== 'undefined' && 'serviceWorker' in navigator) {
+        const regs = await navigator.serviceWorker.getRegistrations();
+        for (const reg of regs) {
+          await reg.update().catch(() => undefined);
+          if (reg.waiting) {
+            reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+          }
+        }
+      }
+      if (typeof caches !== 'undefined') {
+        const keys = await caches.keys();
+        await Promise.all(
+          keys
+            .filter((key) => key.includes('workbox') || key.includes('precache'))
+            .map((key) => caches.delete(key))
+        );
+      }
+    } catch {
+      // Ignore cache clear failures and force clean reload
+    } finally {
+      window.location.reload();
+    }
+  }, []);
 
   // Startup check + device version sync
   useEffect(() => {
@@ -382,9 +430,14 @@ export function useAppUpdates(user: User | null) {
     installedVersion,
     approvedRelease,
     updateAvailable,
+    webUpdateReady,
+    isApplyingWebUpdate,
+    lastCheckedAt,
     bannerMessage: updateAvailable
       ? 'È disponibile un nuovo aggiornamento di Nova'
-      : null,
+      : webUpdateReady
+        ? 'È disponibile una versione aggiornata dell’interfaccia Nova'
+        : null,
     isChecking,
     installStatus,
     downloadProgress,
@@ -392,6 +445,7 @@ export function useAppUpdates(user: User | null) {
     postUpdateMessage,
     dismissPostUpdateMessage: () => setPostUpdateMessage(null),
     checkForUpdates,
+    applyWebUpdate,
     startInAppUpdate,
     openUnknownSourcesSettings: handleOpenPermissionSettings,
     resetInstallState,

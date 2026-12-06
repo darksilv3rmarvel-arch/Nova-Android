@@ -40,8 +40,14 @@ interface UpdateCenterModalProps {
   onDismissPostUpdate: () => void;
   onCheckNow: () => Promise<void>;
   onStartUpdate: () => Promise<void>;
+  onApplyWebUpdate?: () => Promise<void>;
   onOpenUnknownSourcesSettings: () => Promise<void>;
   onResetState: () => void;
+  lastCheckedAt?: string | null;
+  webUpdateReady?: boolean;
+  isApplyingWebUpdate?: boolean;
+  isManager?: boolean;
+  onOpenManagerUpdates?: () => void;
 }
 
 export const UpdateCenterModal: React.FC<UpdateCenterModalProps> = ({
@@ -58,8 +64,14 @@ export const UpdateCenterModal: React.FC<UpdateCenterModalProps> = ({
   onDismissPostUpdate,
   onCheckNow,
   onStartUpdate,
+  onApplyWebUpdate,
   onOpenUnknownSourcesSettings,
   onResetState,
+  lastCheckedAt,
+  webUpdateReady = false,
+  isApplyingWebUpdate = false,
+  isManager = false,
+  onOpenManagerUpdates,
 }) => {
   const [copiedSha, setCopiedSha] = useState(false);
   const nativeAndroid = isNativeAndroid();
@@ -109,6 +121,17 @@ export const UpdateCenterModal: React.FC<UpdateCenterModalProps> = ({
                   v{installedVersion?.versionName || '1.0.0'} (build{' '}
                   {installedVersion?.versionCode || 1})
                 </span>
+                {lastCheckedAt ? (
+                  <span>
+                    {' '}
+                    · Controllo:{' '}
+                    {new Date(lastCheckedAt).toLocaleTimeString('it-IT', {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                      second: '2-digit',
+                    })}
+                  </span>
+                ) : null}
               </p>
             </div>
           </div>
@@ -284,18 +307,51 @@ export const UpdateCenterModal: React.FC<UpdateCenterModalProps> = ({
 
         {/* Footer Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2.5 border-t border-white/10 bg-[#0E1420] px-5 py-3.5">
-          <button
-            type="button"
-            disabled={isChecking || isBusy}
-            onClick={() => {
-              onResetState();
-              void onCheckNow();
-            }}
-            className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/12 bg-[#161E31] px-3.5 py-2 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2942] hover:text-white disabled:opacity-50 cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? 'animate-spin' : ''}`} />
-            <span>Controlla ora</span>
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={isChecking || isBusy || isApplyingWebUpdate}
+              onClick={() => {
+                onResetState();
+                void onCheckNow();
+              }}
+              className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-white/12 bg-[#161E31] px-3.5 py-2 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2942] hover:text-white disabled:opacity-50 cursor-pointer"
+            >
+              <RefreshCw className={`h-3.5 w-3.5 ${isChecking ? 'animate-spin' : ''}`} />
+              <span>Controlla ora</span>
+            </button>
+
+            {!nativeAndroid && onApplyWebUpdate && (
+              <button
+                type="button"
+                disabled={isApplyingWebUpdate || isBusy}
+                onClick={() => void onApplyWebUpdate()}
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-60 ${
+                  webUpdateReady
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                    : 'border border-white/12 bg-[#161E31] text-[#EDF1FA] hover:bg-[#1E2942]'
+                }`}
+              >
+                {isApplyingWebUpdate ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RefreshCw className="h-3.5 w-3.5" />
+                )}
+                <span>{webUpdateReady ? 'Applica ultime modifiche' : 'Aggiorna app ora'}</span>
+              </button>
+            )}
+
+            {isManager && !approvedRelease && onOpenManagerUpdates && (
+              <button
+                type="button"
+                onClick={onOpenManagerUpdates}
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-xl border border-[#4F6DF5]/40 bg-[#4F6DF5]/15 px-3.5 py-2 text-xs font-semibold text-[#CBD5E1] hover:bg-[#4F6DF5]/25 hover:text-white cursor-pointer"
+              >
+                <Settings className="h-3.5 w-3.5 text-[#8CA4FF]" />
+                <span>Pubblica aggiornamento Android</span>
+              </button>
+            )}
+          </div>
 
           {approvedRelease && (
             <div className="flex items-center gap-2">

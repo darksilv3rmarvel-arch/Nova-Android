@@ -675,7 +675,11 @@ export function registerUpdateReleaseRoutes(
         let workflowRunUrl: string | null = null;
 
         if (repo && !directUrlOverride) {
-          const [releaseResp, runsResp] = await Promise.all([
+          const publicGhHeaders: Record<string, string> = {
+            Accept: 'application/vnd.github+json',
+            'User-Agent': 'nova-ai-release-preparer',
+          };
+          const [initialReleaseResp, runsResp] = await Promise.all([
             fetchImpl(`https://api.github.com/repos/${repo}/releases/latest`, {
               headers: ghHeaders,
               signal: AbortSignal.timeout(8000),
@@ -685,6 +689,14 @@ export function registerUpdateReleaseRoutes(
               { headers: ghHeaders, signal: AbortSignal.timeout(8000) }
             ).catch(() => null),
           ]);
+
+          let releaseResp = initialReleaseResp;
+          if ((releaseResp.status === 401 || releaseResp.status === 403) && ghHeaders.Authorization) {
+            releaseResp = await fetchImpl(`https://api.github.com/repos/${repo}/releases/latest`, {
+              headers: publicGhHeaders,
+              signal: AbortSignal.timeout(8000),
+            });
+          }
 
           if (runsResp && runsResp.ok) {
             const runsJson = (await runsResp.json()) as {
@@ -702,55 +714,105 @@ export function registerUpdateReleaseRoutes(
             }
           }
 
-          if (!releaseResp.ok) {
-            res.status(releaseResp.status === 404 ? 404 : 502).json({
-              error:
-                releaseResp.status === 404
-                  ? 'Nessuna GitHub Release ancora pubblicata in questo repository. Completa prima la compilazione su GitHub Actions.'
-                  : `Errore GitHub Releases API (HTTP ${releaseResp.status}).`,
-              workflowStatus,
-              workflowConclusion,
-              workflowRunUrl,
-            });
-            return;
+          let resolvedFromFallback = false;
+          if (!releaseResp.ok && (releaseResp.status === 401 || releaseResp.status === 403 || releaseResp.status === 429)) {
+            const latestWebResp = await fetchImpl(`https://github.com/${repo}/releases/latest`, {
+              redirect: 'manual',
+              headers: { 'User-Agent': 'nova-ai-release-preparer' },
+              signal: AbortSignal.timeout(8000),
+            }).catch(() => null);
+            const loc = latestWebResp?.headers.get('location') || '';
+            const tagMarker = '/releases/tag/';
+            const idx = loc.indexOf(tagMarker);
+            const resolvedTag =
+              idx !== -1
+                ? decodeURIComponent(loc.slice(idx + tagMarker.length).split(/[?#]/)[0] || '').trim()
+                : '';
+
+            if (resolvedTag) {
+              const assetsResp = await fetchImpl(
+                `https://github.com/${repo}/releases/expanded_assets/${encodeURIComponent(resolvedTag)}`,
+                {
+                  headers: { 'User-Agent': 'nova-ai-release-preparer' },
+                  signal: AbortSignal.timeout(8000),
+                }
+              ).catch(() => null);
+              if (assetsResp && assetsResp.ok) {
+                const html = await assetsResp.text();
+                const expectedPrefix = `/${repo}/releases/download/`.toLowerCase();
+                const hrefRegex = /href=["']([^"']+\.apk)["']/gi;
+                let matchedApkPath: string | null = null;
+                let match: RegExpExecArray | null;
+                while ((match = hrefRegex.exec(html)) !== null) {
+                  const candidate = match[1];
+                  if (candidate && candidate.toLowerCase().startsWith(expectedPrefix)) {
+                    matchedApkPath = candidate;
+                    break;
+                  }
+                }
+                if (matchedApkPath) {
+                  apkDownloadUrl = `https://github.com${matchedApkPath}`;
+                  releasePageUrl = `https://github.com/${repo}/releases/tag/${encodeURIComponent(resolvedTag)}`;
+                  assetName = matchedApkPath.split('/').pop() || 'NOVA-AI.apk';
+                  tagName = resolvedTag;
+                  releaseName = resolvedTag;
+                  resolvedFromFallback = true;
+                }
+              }
+            }
           }
 
-          const relData = (await releaseResp.json()) as {
-            tag_name?: string;
-            name?: string;
-            body?: string;
-            html_url?: string;
-            published_at?: string;
-            assets?: Array<{
+          if (!resolvedFromFallback) {
+            if (!releaseResp.ok) {
+              res.status(releaseResp.status === 404 ? 404 : 502).json({
+                error:
+                  releaseResp.status === 404
+                    ? 'Nessuna GitHub Release ancora pubblicata in questo repository. Completa prima la compilazione su GitHub Actions.'
+                    : `Errore GitHub Releases API (HTTP ${releaseResp.status}).`,
+                workflowStatus,
+                workflowConclusion,
+                workflowRunUrl,
+              });
+              return;
+            }
+
+            const relData = (await releaseResp.json()) as {
+              tag_name?: string;
               name?: string;
-              browser_download_url?: string;
-            }>;
-          };
+              body?: string;
+              html_url?: string;
+              published_at?: string;
+              assets?: Array<{
+                name?: string;
+                browser_download_url?: string;
+              }>;
+            };
 
-          const apkAsset = (relData.assets || []).find(
-            (a) =>
-              typeof a.name === 'string' &&
-              a.name.toLowerCase().endsWith('.apk') &&
-              Boolean(a.browser_download_url)
-          );
-          if (!apkAsset || !apkAsset.browser_download_url) {
-            res.status(404).json({
-              error:
-                'GitHub Release trovata, ma priva di allegato .apk compilato.',
-              workflowStatus,
-              workflowConclusion,
-              workflowRunUrl,
-            });
-            return;
+            const apkAsset = (relData.assets || []).find(
+              (a) =>
+                typeof a.name === 'string' &&
+                a.name.toLowerCase().endsWith('.apk') &&
+                Boolean(a.browser_download_url)
+            );
+            if (!apkAsset || !apkAsset.browser_download_url) {
+              res.status(404).json({
+                error:
+                  'GitHub Release trovata, ma priva di allegato .apk compilato.',
+                workflowStatus,
+                workflowConclusion,
+                workflowRunUrl,
+              });
+              return;
+            }
+
+            apkDownloadUrl = apkAsset.browser_download_url;
+            releasePageUrl = relData.html_url || `https://github.com/${repo}/releases`;
+            assetName = apkAsset.name || 'NOVA-AI.apk';
+            publishedAt = relData.published_at || null;
+            tagName = relData.tag_name || null;
+            releaseName = relData.name || null;
+            releaseBody = typeof relData.body === 'string' ? relData.body.trim() : '';
           }
-
-          apkDownloadUrl = apkAsset.browser_download_url;
-          releasePageUrl = relData.html_url || `https://github.com/${repo}/releases`;
-          assetName = apkAsset.name || 'NOVA-AI.apk';
-          publishedAt = relData.published_at || null;
-          tagName = relData.tag_name || null;
-          releaseName = relData.name || null;
-          releaseBody = typeof relData.body === 'string' ? relData.body.trim() : '';
         }
 
         if (!isAllowedApkDownloadUrl(apkDownloadUrl, directUrl || directUrlOverride)) {

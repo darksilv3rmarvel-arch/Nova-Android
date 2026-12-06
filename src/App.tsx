@@ -217,14 +217,17 @@ export default function App() {
           <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => setUpdateModalOpen(true)}
+              onClick={() => {
+                setUpdateModalOpen(true);
+                void appUpdates.checkForUpdates();
+              }}
               title={
-                appUpdates.updateAvailable
+                appUpdates.updateAvailable || appUpdates.webUpdateReady
                   ? 'È disponibile un nuovo aggiornamento di Nova'
                   : 'Controlla stato aggiornamenti NOVA'
               }
               className={`inline-flex h-9 items-center gap-1.5 rounded-lg border px-2.5 sm:px-3 text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
-                appUpdates.updateAvailable
+                appUpdates.updateAvailable || appUpdates.webUpdateReady
                   ? 'border-emerald-400/70 bg-emerald-600 text-white hover:bg-emerald-500'
                   : 'border-white/12 bg-[#121826] text-[#CBD5E1] hover:border-white/25 hover:text-white'
               }`}
@@ -596,8 +599,24 @@ export default function App() {
         onDismissPostUpdate={appUpdates.dismissPostUpdateMessage}
         onCheckNow={appUpdates.checkForUpdates}
         onStartUpdate={appUpdates.startInAppUpdate}
+        onApplyWebUpdate={appUpdates.applyWebUpdate}
         onOpenUnknownSourcesSettings={appUpdates.openUnknownSourcesSettings}
         onResetState={appUpdates.resetInstallState}
+        lastCheckedAt={appUpdates.lastCheckedAt}
+        webUpdateReady={appUpdates.webUpdateReady}
+        isApplyingWebUpdate={appUpdates.isApplyingWebUpdate}
+        isManager={isManager}
+        onOpenManagerUpdates={() => {
+          setUpdateModalOpen(false);
+          navigateTo('home');
+          window.setTimeout(() => {
+            const installEl = document.getElementById('installa-nova');
+            const targetEl = installEl?.previousElementSibling || installEl;
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            }
+          }, 90);
+        }}
       />
 
       <OfflineIndicator />
