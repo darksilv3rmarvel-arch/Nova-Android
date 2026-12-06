@@ -16,6 +16,7 @@ import {
   History,
   Layers,
   Loader2,
+  Lock,
   Maximize2,
   Minimize2,
   MessageSquare,
@@ -49,6 +50,7 @@ import { TechnicalKnowledgePanel } from './TechnicalKnowledgePanel';
 import { ToolRegistryPanel } from './ToolRegistryPanel';
 
 interface AppBuilderViewProps {
+  isManager?: boolean;
   loaded: boolean;
   projects: AppProjectMeta[];
   activeProject: AppProjectRecord;
@@ -108,6 +110,7 @@ interface AppBuilderViewProps {
 type WorkspaceTab = 'preview' | 'code' | 'diagnostics' | 'versions' | 'tools' | 'knowledge';
 
 export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
+  isManager = false,
   loaded,
   projects,
   activeProject,
@@ -191,6 +194,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
 
   const handleSubmitPrompt = async (e?: React.FormEvent, customText?: string) => {
     if (e) e.preventDefault();
+    if (!isManager) return;
     const text = (customText ?? promptInput).trim();
     if (!text || isBuilding) return;
     if (!customText) setPromptInput('');
@@ -201,6 +205,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
   };
 
   const handleManualCompile = async () => {
+    if (!isManager) return;
     const res = await onCompileAndRun();
     if (res.success) {
       notify(`Compilazione riuscita (${res.compiledFileCount} file in ${res.durationMs}ms).`);
@@ -218,6 +223,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
 
   const handleCreateNewProj = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isManager) return;
     const name = newProjectName.trim() || 'Nuova App NOVA';
     await onCreateProject({ name });
     setNewProjectName('');
@@ -227,7 +233,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
 
   const handleCreateNewFile = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newFilePath.trim()) return;
+    if (!isManager || !newFilePath.trim()) return;
     await onCreateFile(newFilePath.trim());
     setNewFilePath('');
     setNewFileOpen(false);
@@ -338,35 +344,39 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setNewProjectOpen((v) => !v)}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#161E31] px-3 py-1.5 text-xs font-medium text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5 text-[#8CA4FF]" />
-              <span>Nuova App</span>
-            </button>
+            {isManager && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setNewProjectOpen((v) => !v)}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#161E31] px-3 py-1.5 text-xs font-medium text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Plus className="h-3.5 w-3.5 text-[#8CA4FF]" />
+                  <span>Nuova App</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => void handleManualCompile()}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#4F6DF5] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#5F7BFF] cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>Compila</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => void handleManualCompile()}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#4F6DF5] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#5F7BFF] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Play className="h-3.5 w-3.5" />
+                  <span>Compila</span>
+                </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                void onSaveVersion(`Snapshot v${activeProject.meta.currentVersion + 1}`);
-                notify('Nuova versione salvata nell’archivio locale NOVA.');
-              }}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#161E31] px-3 py-1.5 text-xs font-medium text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer whitespace-nowrap shrink-0"
-            >
-              <Save className="h-3.5 w-3.5 text-emerald-300" />
-              <span>Salva versione</span>
-            </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void onSaveVersion(`Snapshot v${activeProject.meta.currentVersion + 1}`);
+                    notify('Nuova versione salvata nell’archivio locale NOVA.');
+                  }}
+                  className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#161E31] px-3 py-1.5 text-xs font-medium text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer whitespace-nowrap shrink-0"
+                >
+                  <Save className="h-3.5 w-3.5 text-emerald-300" />
+                  <span>Salva versione</span>
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -390,7 +400,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
               <span>Chiedi al Cervello</span>
             </button>
 
-            {projects.length > 1 && (
+            {isManager && projects.length > 1 && (
               <button
                 type="button"
                 onClick={() => void onDeleteProject(activeProject.meta.id)}
@@ -402,6 +412,15 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
             )}
           </div>
         </div>
+
+        {!isManager && (
+          <div className="flex items-start gap-2 rounded-xl border border-amber-500/30 bg-amber-950/20 px-3.5 py-2.5 text-xs text-amber-100">
+            <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+            <span>
+              Modalità Utente Prova: puoi provare le anteprime sandbox ed esportare lo ZIP, mentre modifica file, creazione/eliminazione progetti e schede tecniche sono riservate al Manager.
+            </span>
+          </div>
+        )}
 
         {newProjectOpen && (
           <form
@@ -552,54 +571,58 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
                   </p>
                 </div>
 
-                <div className="space-y-1.5">
-                  <p className="text-[11px] font-medium text-[#9BAAC4]">Richieste rapide:</p>
-                  {[
-                    'Creiamo un’applicazione per gestire le mie attività.',
-                    'Voglio un’applicazione per controllare le mie spese.',
-                    'Realizza un gestionale clienti con ricerca e filtri.',
-                    'Aggiungi una funzione di ricerca e rendi l’interfaccia più moderna.',
-                  ].map((idea) => (
-                    <button
-                      key={idea}
-                      type="button"
-                      disabled={isBuilding}
-                      onClick={() => void handleSubmitPrompt(undefined, idea)}
-                      className="w-full rounded-xl border border-white/8 bg-[#0E1420] px-3 py-2 text-left text-xs text-[#CBD5E1] hover:border-[#4F6DF5]/50 hover:text-white transition-colors cursor-pointer"
-                    >
-                      {idea}
-                    </button>
-                  ))}
-                </div>
+                {isManager && (
+                  <>
+                    <div className="space-y-1.5">
+                      <p className="text-[11px] font-medium text-[#9BAAC4]">Richieste rapide:</p>
+                      {[
+                        'Creiamo un’applicazione per gestire le mie attività.',
+                        'Voglio un’applicazione per controllare le mie spese.',
+                        'Realizza un gestionale clienti con ricerca e filtri.',
+                        'Aggiungi una funzione di ricerca e rendi l’interfaccia più moderna.',
+                      ].map((idea) => (
+                        <button
+                          key={idea}
+                          type="button"
+                          disabled={isBuilding}
+                          onClick={() => void handleSubmitPrompt(undefined, idea)}
+                          className="w-full rounded-xl border border-white/8 bg-[#0E1420] px-3 py-2 text-left text-xs text-[#CBD5E1] hover:border-[#4F6DF5]/50 hover:text-white transition-colors cursor-pointer"
+                        >
+                          {idea}
+                        </button>
+                      ))}
+                    </div>
 
-                <div className="space-y-1.5 border-t border-white/8 pt-3">
-                  <p className="text-[11px] font-medium text-emerald-300">
-                    Modelli locali autonomi (funzionano anche offline senza API):
-                  </p>
-                  <div className="grid grid-cols-3 gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => void onApplyOfflineTemplate('tasks')}
-                      className="rounded-lg border border-white/10 bg-[#161E31] px-2 py-2 text-[11px] text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer"
-                    >
-                      App Attività
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onApplyOfflineTemplate('expenses')}
-                      className="rounded-lg border border-white/10 bg-[#161E31] px-2 py-2 text-[11px] text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer"
-                    >
-                      App Spese
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void onApplyOfflineTemplate('crm')}
-                      className="rounded-lg border border-white/10 bg-[#161E31] px-2 py-2 text-[11px] text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer"
-                    >
-                      Gestionale
-                    </button>
-                  </div>
-                </div>
+                    <div className="space-y-1.5 border-t border-white/8 pt-3">
+                      <p className="text-[11px] font-medium text-emerald-300">
+                        Modelli locali autonomi (funzionano anche offline senza API):
+                      </p>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => void onApplyOfflineTemplate('tasks')}
+                          className="rounded-lg border border-white/10 bg-[#161E31] px-2 py-2 text-[11px] text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer"
+                        >
+                          App Attività
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onApplyOfflineTemplate('expenses')}
+                          className="rounded-lg border border-white/10 bg-[#161E31] px-2 py-2 text-[11px] text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer"
+                        >
+                          App Spese
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void onApplyOfflineTemplate('crm')}
+                          className="rounded-lg border border-white/10 bg-[#161E31] px-2 py-2 text-[11px] text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer"
+                        >
+                          Gestionale
+                        </button>
+                      </div>
+                    </div>
+                  </>
+                )}
               </div>
             ) : (
               activeProject.history.map((msg) => (
@@ -637,31 +660,37 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
             </div>
           )}
 
-          {/* Prompt input form */}
-          <form
-            onSubmit={(e) => void handleSubmitPrompt(e)}
-            className="border-t border-white/8 bg-[#0F1522] p-3 flex gap-2"
-          >
-            <input
-              type="text"
-              value={promptInput}
-              onChange={(e) => setPromptInput(e.target.value)}
-              placeholder="Chiedi una nuova app o una modifica..."
-              className="min-h-[44px] flex-1 rounded-xl border border-white/12 bg-[#0B0F19] px-3.5 py-2 text-xs text-[#EDF1FA] placeholder:text-[#64748B] focus:border-[#4F6DF5] focus:outline-none"
-            />
-            <button
-              type="submit"
-              disabled={isBuilding || !promptInput.trim()}
-              className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-[#4F6DF5] px-4 text-xs font-semibold text-white hover:bg-[#5F7BFF] disabled:opacity-50 cursor-pointer shrink-0"
-              aria-label="Invia richiesta di sviluppo"
+          {/* Prompt input form (Manager only) */}
+          {isManager ? (
+            <form
+              onSubmit={(e) => void handleSubmitPrompt(e)}
+              className="border-t border-white/8 bg-[#0F1522] p-3 flex gap-2"
             >
-              {isBuilding ? (
-                <Loader2 className="h-4 w-4 animate-spin" />
-              ) : (
-                <Send className="h-4 w-4" />
-              )}
-            </button>
-          </form>
+              <input
+                type="text"
+                value={promptInput}
+                onChange={(e) => setPromptInput(e.target.value)}
+                placeholder="Chiedi una nuova app o una modifica..."
+                className="min-h-[44px] flex-1 rounded-xl border border-white/12 bg-[#0B0F19] px-3.5 py-2 text-xs text-[#EDF1FA] placeholder:text-[#64748B] focus:border-[#4F6DF5] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={isBuilding || !promptInput.trim()}
+                className="min-h-[44px] min-w-[44px] inline-flex items-center justify-center rounded-xl bg-[#4F6DF5] px-4 text-xs font-semibold text-white hover:bg-[#5F7BFF] disabled:opacity-50 cursor-pointer shrink-0"
+                aria-label="Invia richiesta di sviluppo"
+              >
+                {isBuilding ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Send className="h-4 w-4" />
+                )}
+              </button>
+            </form>
+          ) : (
+            <div className="border-t border-white/8 bg-[#0F1522] px-4 py-3 text-xs text-[#9BAAC4]">
+              Generazione e modifica app tramite Chat di Sviluppo disabilitate in modalità Utente Prova.
+            </div>
+          )}
         </section>
 
         {/* RIGHT PANE: Preview / Explorer & Code / Build & Test / Versions / Technical Knowledge */}
@@ -790,15 +819,17 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
                   <span className="truncate">
                     {latestBuild?.diagnostics[0]?.message || runtimeErrors[0]}
                   </span>
-                  <button
-                    type="button"
-                    disabled={isBuilding}
-                    onClick={() => void handleAutoFixErrors()}
-                    className="inline-flex items-center gap-1 rounded-lg bg-red-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-400 cursor-pointer shrink-0"
-                  >
-                    <Wrench className="h-3 w-3" />
-                    <span>Correggi con NOVA</span>
-                  </button>
+                  {isManager && (
+                    <button
+                      type="button"
+                      disabled={isBuilding}
+                      onClick={() => void handleAutoFixErrors()}
+                      className="inline-flex items-center gap-1 rounded-lg bg-red-500 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-red-400 cursor-pointer shrink-0"
+                    >
+                      <Wrench className="h-3 w-3" />
+                      <span>Correggi con NOVA</span>
+                    </button>
+                  )}
                 </div>
               )}
 
@@ -848,14 +879,16 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
                     <FolderOpen className="h-3.5 w-3.5 text-[#8CA4FF]" />
                     <span>File ({activeProject.files.length})</span>
                   </span>
-                  <button
-                    type="button"
-                    onClick={() => setNewFileOpen((v) => !v)}
-                    className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-[#161E31] px-2 py-1 text-[11px] text-[#EDF1FA] cursor-pointer"
-                  >
-                    <FilePlus2 className="h-3 w-3" />
-                    <span>Nuovo</span>
-                  </button>
+                  {isManager && (
+                    <button
+                      type="button"
+                      onClick={() => setNewFileOpen((v) => !v)}
+                      className="inline-flex items-center gap-1 rounded-md border border-white/12 bg-[#161E31] px-2 py-1 text-[11px] text-[#EDF1FA] cursor-pointer"
+                    >
+                      <FilePlus2 className="h-3 w-3" />
+                      <span>Nuovo</span>
+                    </button>
+                  )}
                 </div>
 
                 {onSearchInProject && (
@@ -950,7 +983,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
                           <FileCode2 className="h-3.5 w-3.5 shrink-0 text-[#8CA4FF]" />
                           <span className="truncate">{file.path}</span>
                         </button>
-                        {activeProject.files.length > 1 && (
+                        {isManager && activeProject.files.length > 1 && (
                           <button
                             type="button"
                             onClick={() => void onDeleteFile(file.path)}
@@ -1001,7 +1034,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
                           <span className="font-mono text-xs text-[#EDF1FA] truncate">
                             {selectedFile.path}
                           </span>
-                          {onRenameFile && (
+                          {isManager && onRenameFile && (
                             <button
                               type="button"
                               onClick={() => {
@@ -1016,20 +1049,25 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
                           )}
                         </div>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => void handleManualCompile()}
-                        className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F6DF5] px-3 py-1 text-[11px] font-semibold text-white cursor-pointer shrink-0"
-                      >
-                        <Play className="h-3 w-3" />
-                        <span>Compila modifica</span>
-                      </button>
+                      {isManager && (
+                        <button
+                          type="button"
+                          onClick={() => void handleManualCompile()}
+                          className="inline-flex items-center gap-1.5 rounded-lg bg-[#4F6DF5] px-3 py-1 text-[11px] font-semibold text-white cursor-pointer shrink-0"
+                        >
+                          <Play className="h-3 w-3" />
+                          <span>Compila modifica</span>
+                        </button>
+                      )}
                     </div>
                     <textarea
                       aria-label={`Editor codice ${selectedFile.path}`}
                       spellCheck={false}
+                      readOnly={!isManager}
                       value={selectedFile.content}
-                      onChange={(e) => void onUpdateFile(selectedFile.path, e.target.value)}
+                      onChange={(e) => {
+                        if (isManager) void onUpdateFile(selectedFile.path, e.target.value);
+                      }}
                       className="flex-1 w-full resize-none bg-[#0B0F19] p-3.5 font-mono text-xs leading-relaxed text-[#E2E8F0] focus:outline-none min-h-[380px]"
                     />
                   </>
@@ -1152,18 +1190,20 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
                         </p>
                       )}
                     </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        void onRestoreVersion(ver.id);
-                        notify(`Ripristinata versione v${ver.versionNumber}`);
-                        setWorkspaceTab('preview');
-                      }}
-                      className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-[#161E31] px-2.5 py-1.5 text-[11px] text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer shrink-0"
-                    >
-                      <RotateCcw className="h-3 w-3" />
-                      <span>Ripristina</span>
-                    </button>
+                    {isManager && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          void onRestoreVersion(ver.id);
+                          notify(`Ripristinata versione v${ver.versionNumber}`);
+                          setWorkspaceTab('preview');
+                        }}
+                        className="inline-flex items-center gap-1 rounded-lg border border-white/12 bg-[#161E31] px-2.5 py-1.5 text-[11px] text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer shrink-0"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                        <span>Ripristina</span>
+                      </button>
+                    )}
                   </div>
                 ))}
               </div>
@@ -1175,7 +1215,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
             <div className="flex-1 overflow-y-auto p-4">
               <ToolRegistryPanel
                 toolHistory={activeProject.toolHistory || []}
-                onRunWorkspaceTool={onRunWorkspaceTool}
+                onRunWorkspaceTool={isManager ? onRunWorkspaceTool : undefined}
               />
             </div>
           )}
@@ -1185,6 +1225,7 @@ export const AppBuilderView: React.FC<AppBuilderViewProps> = ({
             <div className="flex-1 overflow-y-auto p-4">
               <TechnicalKnowledgePanel
                 compact
+                readOnly={!isManager}
                 entries={knowledgeEntries}
                 loaded={knowledgeLoaded}
                 highlightedIds={lastHighlightedKnowledgeIds}

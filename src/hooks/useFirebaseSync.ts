@@ -2,8 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   browserLocalPersistence,
   browserSessionPersistence,
+  createUserWithEmailAndPassword,
   getRedirectResult,
   onAuthStateChanged,
+  sendEmailVerification,
+  sendPasswordResetEmail,
   setPersistence,
   signInWithEmailAndPassword,
   signInWithPopup,
@@ -131,6 +134,7 @@ export function useFirebaseSync(
   onApplyCloudBrain: (next: NovaBrain) => void
 ) {
   const [user, setUser] = useState<User | null>(null);
+  const [emailVerified, setEmailVerified] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [userRole, setUserRole] = useState<NovaUserRole | null>(null);
   const [roleSource, setRoleSource] = useState<NovaRoleSource | null>(null);
@@ -141,6 +145,7 @@ export function useFirebaseSync(
   const [syncStatus, setSyncStatus] = useState<CloudSyncStatus>('idle');
   const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
   const [cloudError, setCloudError] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const setKeepConnected = useCallback((nextValue: boolean) => {
     setKeepConnectedState(nextValue);
@@ -193,6 +198,9 @@ export function useFirebaseSync(
   const computeSignature = computeCoreCloudSignature;
 
   const pushToCloud = useCallback(async (targetUser: User, sourceBrain: NovaBrain) => {
+    if (!targetUser.emailVerified) {
+      return;
+    }
     const uid = targetUser.uid;
     setSyncStatus('syncing');
     setCloudError(null);
@@ -395,6 +403,9 @@ export function useFirebaseSync(
 
   const pullAndMergeFromCloud = useCallback(
     async (targetUser: User, replaceLocalWithCloud = false) => {
+      if (!targetUser.emailVerified) {
+        return;
+      }
       const uid = targetUser.uid;
       isPullingRef.current = true;
       setSyncStatus('syncing');
@@ -564,10 +575,13 @@ export function useFirebaseSync(
     }
     const unsub = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
+      setEmailVerified(Boolean(firebaseUser?.emailVerified));
       setAuthReady(true);
       if (firebaseUser) {
         void refreshVerifiedRole(firebaseUser);
-        void pullAndMergeFromCloud(firebaseUser, false);
+        if (firebaseUser.emailVerified) {
+          void pullAndMergeFromCloud(firebaseUser, false);
+        }
       } else {
         setUserRole(null);
         setRoleSource(null);
@@ -581,7 +595,7 @@ export function useFirebaseSync(
 
   // Auto-sync local edits to Firestore with a calm 1.5s debounce
   useEffect(() => {
-    if (!authReady || !user || isPullingRef.current) return;
+    if (!authReady || !user || !emailVerified || isPullingRef.current) return;
     if (skipNextAutoPushRef.current) {
       skipNextAutoPushRef.current = false;
       return;
@@ -593,7 +607,7 @@ export function useFirebaseSync(
       void pushToCloud(user, brainRef.current);
     }, 1500);
     return () => window.clearTimeout(timer);
-  }, [authReady, user, brain, pushToCloud]);
+  }, [authReady, user, emailVerified, brain, pushToCloud]);
 
   const applyAuthPersistence = async (persist: boolean) => {
     try {
@@ -608,6 +622,7 @@ export function useFirebaseSync(
 
   const signInWithGoogle = async (keepConnectedOverride?: boolean) => {
     setCloudError(null);
+    setAuthNotice(null);
     const shouldPersist =
       typeof keepConnectedOverride === 'boolean' ? keepConnectedOverride : keepConnected;
     if (typeof keepConnectedOverride === 'boolean') {
@@ -631,8 +646,8 @@ export function useFirebaseSync(
           const rMsg = redirectErr instanceof Error ? redirectErr.message : String(redirectErr);
           setCloudError(
             rMsg.includes('unauthorized-domain')
-              ? 'Dominio locale APK non ancora autorizzato in Firebase Auth. Usa Email e Password oppure autorizza il dominio su Firebase Console.'
-              : 'Accesso Google su Android WebView bloccato da Google OAuth. Usa Email e Password qui sotto oppure la versione Web/PWA.'
+              ? 'Dominio locale APK (localhost) non ancora autorizzato in Firebase Auth. Usa "Email e Password" qui sopra per l’account di prova oppure aggiungi "localhost" in Firebase Console → Authentication → Settings → Authorized domains.'
+              : 'Accesso Google su Android WebView bloccato da Google OAuth. Usa "Email e Password" qui sopra oppure la versione Web/PWA.'
           );
           return;
         }
@@ -642,7 +657,11 @@ export function useFirebaseSync(
       } else if (msg.includes('popup-blocked')) {
         setCloudError('Popup bloccato dal browser: consenti i popup per accedere con Google.');
       } else if (msg.includes('unauthorized-domain')) {
-        setCloudError('Dominio non autorizzato in Firebase Auth.');
+        setCloudError(
+          isNativePlatform()
+            ? 'Dominio locale dell’app (localhost) non ancora autorizzato in Firebase Auth. Usa "Email e Password" qui sopra per accedere o creare il tuo Utente Prova, oppure aggiungi "localhost" in Firebase Console.'
+            : 'Dominio non autorizzato in Firebase Auth.'
+        );
       } else {
         setCloudError('Accesso Google non riuscito. Riprova tra qualche istante.');
       }
@@ -655,6 +674,7 @@ export function useFirebaseSync(
     keepConnectedOverride?: boolean
   ) => {
     setCloudError(null);
+    setAuthNotice(null);
     const shouldPersist =
       typeof keepConnectedOverride === 'boolean' ? keepConnectedOverride : keepConnected;
     if (typeof keepConnectedOverride === 'boolean') {
@@ -663,40 +683,160 @@ export function useFirebaseSync(
     await applyAuthPersistence(shouldPersist);
 
     try {
-      await signInWithEmailAndPassword(auth, email, password);
+      await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
-      if (
+      if (msg.includes('operation-not-allowed')) {
+        setCloudError(
+          'Accesso Email/Password non abilitato su Firebase Console: attiva il provider "Email/Password" in Authentication → Sign-in method.'
+        );
+      } else if (
         msg.includes('invalid-credential') ||
         msg.includes('wrong-password') ||
         msg.includes('user-not-found')
       ) {
-        setCloudError('Credenziali email o password non valide.');
+        setCloudError('Credenziali email o password non valide. Se è la prima volta, usa "Crea Account Prova".');
       } else if (msg.includes('too-many-requests')) {
         setCloudError('Troppi tentativi: attendi qualche minuto prima di riprovare.');
+      } else if (msg.includes('network-request-failed')) {
+        setCloudError('Connessione di rete assente o server Firebase non raggiungibile.');
       } else {
         setCloudError('Accesso con email non riuscito. Verifica i dati e riprova.');
       }
     }
   };
 
+  const registerWithEmail = async (
+    email: string,
+    password: string,
+    keepConnectedOverride?: boolean
+  ) => {
+    setCloudError(null);
+    setAuthNotice(null);
+    const shouldPersist =
+      typeof keepConnectedOverride === 'boolean' ? keepConnectedOverride : keepConnected;
+    if (typeof keepConnectedOverride === 'boolean') {
+      setKeepConnected(keepConnectedOverride);
+    }
+    await applyAuthPersistence(shouldPersist);
+
+    try {
+      const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+      try {
+        await sendEmailVerification(cred.user);
+        setAuthNotice(
+          `Account Utente Prova creato! Abbiamo inviato un link di verifica a ${cred.user.email}: aprilo prima di entrare in NOVA.`
+        );
+      } catch {
+        setAuthNotice(
+          'Account Utente Prova creato. Premi "Invia email di verifica" se non ricevi il link entro un minuto.'
+        );
+      }
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('operation-not-allowed')) {
+        setCloudError(
+          'Registrazione Email/Password non ancora attiva: abilita "Email/Password" in Firebase Console → Authentication → Sign-in method.'
+        );
+      } else if (msg.includes('email-already-in-use')) {
+        setCloudError('Questa email è già registrata: passa alla scheda "Accedi" e inserisci la password.');
+      } else if (msg.includes('weak-password')) {
+        setCloudError('Password troppo debole: usa almeno 6 caratteri.');
+      } else if (msg.includes('invalid-email')) {
+        setCloudError('Indirizzo email non valido.');
+      } else {
+        setCloudError('Creazione account di prova non riuscita. Verifica i dati e riprova.');
+      }
+    }
+  };
+
+  const resendVerificationEmail = async () => {
+    setCloudError(null);
+    setAuthNotice(null);
+    const current = auth.currentUser;
+    if (!current) return;
+    try {
+      await sendEmailVerification(current);
+      setAuthNotice(
+        `Email di verifica inviata di nuovo a ${current.email || 'la tua casella'}. Controlla anche Spam/Promozioni.`
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('too-many-requests')) {
+        setCloudError('Email già inviata di recente: attendi un minuto prima di richiederne un’altra.');
+      } else {
+        setCloudError('Impossibile inviare l’email di verifica in questo momento.');
+      }
+    }
+  };
+
+  const reloadUserSession = async (): Promise<boolean> => {
+    setCloudError(null);
+    setAuthNotice(null);
+    const current = auth.currentUser;
+    if (!current) return false;
+    try {
+      await current.reload();
+      await current.getIdToken(true);
+      const verified = Boolean(current.emailVerified);
+      setEmailVerified(verified);
+      if (verified) {
+        await refreshVerifiedRole(current);
+        void pullAndMergeFromCloud(current, false);
+        return true;
+      }
+      setCloudError(
+        'Email non ancora verificata: apri il link ricevuto nella tua casella di posta e poi riprova.'
+      );
+      return false;
+    } catch {
+      setCloudError('Impossibile aggiornare lo stato della verifica. Riprova tra poco.');
+      return false;
+    }
+  };
+
+  const sendPasswordReset = async (email: string) => {
+    setCloudError(null);
+    setAuthNotice(null);
+    const cleaned = email.trim();
+    if (!cleaned) {
+      setCloudError('Inserisci prima la tua email per ricevere il link di recupero password.');
+      return;
+    }
+    try {
+      await sendPasswordResetEmail(auth, cleaned);
+      setAuthNotice(`Email di reimpostazione password inviata a ${cleaned}.`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('user-not-found')) {
+        setCloudError('Nessun account trovato con questa email.');
+      } else if (msg.includes('invalid-email')) {
+        setCloudError('Inserisci un indirizzo email valido.');
+      } else {
+        setCloudError('Impossibile inviare il recupero password in questo momento.');
+      }
+    }
+  };
+
   const signOutUser = async () => {
     setCloudError(null);
+    setAuthNotice(null);
     await signOut(auth);
   };
 
   const syncNow = async () => {
-    if (!user) return;
+    if (!user || !emailVerified) return;
     await pushToCloud(user, brainRef.current);
   };
 
   const pullFromCloud = async () => {
-    if (!user) return;
+    if (!user || !emailVerified) return;
     await pullAndMergeFromCloud(user, true);
   };
 
   return {
     user,
+    emailVerified,
     authReady,
     userRole,
     roleSource,
@@ -707,8 +847,13 @@ export function useFirebaseSync(
     syncStatus,
     lastSyncedAt,
     cloudError,
+    authNotice,
     signInWithGoogle,
     signInWithEmail,
+    registerWithEmail,
+    resendVerificationEmail,
+    reloadUserSession,
+    sendPasswordReset,
     signOutUser,
     syncNow,
     pullFromCloud,

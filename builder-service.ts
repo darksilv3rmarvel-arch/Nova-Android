@@ -83,7 +83,7 @@ async function startBuilderService() {
     });
   });
 
-  app.post('/api/builder/generate', authGuards.requireAuth, async (req: Request, res: Response) => {
+  app.post('/api/builder/generate', authGuards.requireAuth, authGuards.requireManager, async (req: Request, res: Response) => {
     try {
       const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
       const existingFiles = Array.isArray(req.body?.files) ? req.body.files.slice(0, 25) : [];

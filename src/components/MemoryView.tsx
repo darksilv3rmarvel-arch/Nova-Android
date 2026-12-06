@@ -83,6 +83,7 @@ interface PrivateVaultProps {
 }
 
 interface MemoryViewProps {
+  isManager?: boolean;
   brain: NovaBrain;
   initialSearchQuery?: string;
   cloudSync: CloudSyncProps;
@@ -140,6 +141,7 @@ interface MemoryViewProps {
 const CATEGORIES = ['Personale', 'Preferenze', 'Lavoro', 'Progetti', 'Obiettivi', 'Contesto'];
 
 export const MemoryView: React.FC<MemoryViewProps> = ({
+  isManager = false,
   brain,
   initialSearchQuery = '',
   cloudSync,
@@ -192,6 +194,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
 
   const handleSaveIdentity = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!isManager) return;
     onUpdateIdentity({ name, personality, voiceName });
     setIdentitySaved(true);
     setTimeout(() => setIdentitySaved(false), 2500);
@@ -337,7 +340,15 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
         {/* Identity & Archive Column */}
         <div className="lg:col-span-5 space-y-6">
           <section className="rounded-2xl border border-white/10 bg-[#121826] p-5 sm:p-6">
-            <h3 className="text-lg font-semibold text-[#EDF1FA]">Identità di NOVA</h3>
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-lg font-semibold text-[#EDF1FA]">Identità di NOVA</h3>
+              {!isManager && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-medium text-amber-300">
+                  <Lock className="h-3 w-3" />
+                  <span>Sola lettura</span>
+                </span>
+              )}
+            </div>
             <form onSubmit={handleSaveIdentity} className="mt-4 space-y-3.5">
               <div>
                 <label htmlFor="id-name" className="block text-xs text-[#9BAAC4] mb-1">
@@ -346,9 +357,11 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 <input
                   id="id-name"
                   type="text"
+                  readOnly={!isManager}
+                  disabled={!isManager}
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  className="min-h-[44px] w-full rounded-xl border border-white/12 bg-[#0E1420] px-3.5 py-2 text-sm text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-xl border border-white/12 bg-[#0E1420] px-3.5 py-2 text-sm text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none disabled:opacity-70"
                 />
               </div>
 
@@ -359,9 +372,11 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 <textarea
                   id="id-personality"
                   rows={3}
+                  readOnly={!isManager}
+                  disabled={!isManager}
                   value={personality}
                   onChange={(e) => setPersonality(e.target.value)}
-                  className="w-full rounded-xl border border-white/12 bg-[#0E1420] p-3.5 text-sm text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none"
+                  className="w-full rounded-xl border border-white/12 bg-[#0E1420] p-3.5 text-sm text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none disabled:opacity-70"
                 />
               </div>
 
@@ -371,9 +386,10 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 </label>
                 <select
                   id="id-voice"
+                  disabled={!isManager}
                   value={voiceName}
                   onChange={(e) => setVoiceName(e.target.value as VoiceName)}
-                  className="min-h-[44px] w-full rounded-xl border border-white/12 bg-[#0E1420] px-3.5 py-2 text-sm text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none"
+                  className="min-h-[44px] w-full rounded-xl border border-white/12 bg-[#0E1420] px-3.5 py-2 text-sm text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none disabled:opacity-70"
                 >
                   <option value="Kore">Kore (Calda)</option>
                   <option value="Zephyr">Zephyr (Naturale)</option>
@@ -383,13 +399,19 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 </select>
               </div>
 
-              <button
-                type="submit"
-                className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#4F6DF5] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5F7BFF] transition-colors cursor-pointer"
-              >
-                {identitySaved && <Check className="h-4 w-4" />}
-                <span>{identitySaved ? 'Identità aggiornata' : 'Aggiorna identità'}</span>
-              </button>
+              {isManager ? (
+                <button
+                  type="submit"
+                  className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#4F6DF5] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5F7BFF] transition-colors cursor-pointer"
+                >
+                  {identitySaved && <Check className="h-4 w-4" />}
+                  <span>{identitySaved ? 'Identità aggiornata' : 'Aggiorna identità'}</span>
+                </button>
+              ) : (
+                <p className="rounded-xl border border-white/8 bg-[#0E1420] px-3.5 py-2.5 text-xs text-[#9BAAC4]">
+                  Modalità Utente Prova: puoi usare NOVA normalmente, mentre identità, personalità e voce restano bloccate per il solo Manager.
+                </p>
+              )}
             </form>
           </section>
 
@@ -521,21 +543,25 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
                 <span>Esporta JSON</span>
               </button>
 
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-[#161E31] px-4 py-2.5 text-sm font-medium text-[#EDF1FA] hover:bg-[#1E2942] transition-colors whitespace-nowrap cursor-pointer"
-              >
-                <Upload className="h-4 w-4" />
-                <span>Importa JSON</span>
-              </button>
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".json,application/json"
-                onChange={handleFileSelected}
-                className="hidden"
-              />
+              {isManager && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-[#161E31] px-4 py-2.5 text-sm font-medium text-[#EDF1FA] hover:bg-[#1E2942] transition-colors whitespace-nowrap cursor-pointer"
+                  >
+                    <Upload className="h-4 w-4" />
+                    <span>Importa JSON</span>
+                  </button>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept=".json,application/json"
+                    onChange={handleFileSelected}
+                    className="hidden"
+                  />
+                </>
+              )}
             </div>
 
             {pendingImportRaw && (
@@ -1043,7 +1069,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
           onToggleChatExclusion={universalMemory.onToggleChatExclusion}
           onUpdateDerivedNote={universalMemory.onUpdateDerivedNote}
           onDeleteDerivedNote={universalMemory.onDeleteDerivedNote}
-          onPromoteToTechnicalKnowledge={technicalKnowledge?.onAddEntry}
+          onPromoteToTechnicalKnowledge={isManager ? technicalKnowledge?.onAddEntry : undefined}
           onMarkNotePromoted={universalMemory.onMarkNotePromoted}
           onJumpToChat={onJumpToChat}
         />
@@ -1055,6 +1081,7 @@ export const MemoryView: React.FC<MemoryViewProps> = ({
           className="rounded-2xl border border-[#4F6DF5]/25 bg-[#121826] p-5 sm:p-6"
         >
           <TechnicalKnowledgePanel
+            readOnly={!isManager}
             entries={technicalKnowledge.entries}
             loaded={technicalKnowledge.loaded}
             onAddEntry={technicalKnowledge.onAddEntry}

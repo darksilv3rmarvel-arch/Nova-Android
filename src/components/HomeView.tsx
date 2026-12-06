@@ -110,7 +110,7 @@ export const HomeView: React.FC<HomeViewProps> = ({
           <div>
             <p className="text-xs font-medium text-[#8CA4FF]">
               {cloudAccountEmail
-                ? `${isManager ? 'Account Manager' : 'Utente NOVA'} · ${cloudAccountEmail}`
+                ? `${isManager ? 'Account Manager' : 'Utente Prova (Modifiche sistema bloccate)'} · ${cloudAccountEmail}`
                 : 'Nucleo personale attivo · Locale & Cloud Firebase pronti'}
             </p>
             <h1 className="mt-3 text-3xl sm:text-5xl font-semibold tracking-tight text-[#EDF1FA] text-balance">

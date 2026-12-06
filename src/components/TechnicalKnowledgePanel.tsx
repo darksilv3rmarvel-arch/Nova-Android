@@ -25,6 +25,7 @@ interface TechnicalKnowledgePanelProps {
   entries: TechnicalKnowledgeEntry[];
   loaded: boolean;
   compact?: boolean;
+  readOnly?: boolean;
   highlightedIds?: string[];
   onAddEntry: (input: {
     title: string;
@@ -65,6 +66,7 @@ export const TechnicalKnowledgePanel: React.FC<TechnicalKnowledgePanelProps> = (
   entries,
   loaded,
   compact = false,
+  readOnly = false,
   highlightedIds = [],
   onAddEntry,
   onUpdateEntry,
@@ -188,30 +190,32 @@ export const TechnicalKnowledgePanel: React.FC<TechnicalKnowledgePanelProps> = (
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
-          <button
-            type="button"
-            onClick={() => setShowAddForm((v) => !v)}
-            className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#4F6DF5] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#5F7BFF] transition-colors cursor-pointer whitespace-nowrap"
-          >
-            <Plus className="h-4 w-4" />
-            <span>{showAddForm ? 'Chiudi modulo' : 'Nuova conoscenza'}</span>
-          </button>
-          {onResetBaseline && !compact && (
+        {!readOnly && (
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
-              onClick={() => void onResetBaseline()}
-              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#161E31] px-3 py-2 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2942] transition-colors cursor-pointer whitespace-nowrap"
+              onClick={() => setShowAddForm((v) => !v)}
+              className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl bg-[#4F6DF5] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#5F7BFF] transition-colors cursor-pointer whitespace-nowrap"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-              <span>Ripristina base verificata</span>
+              <Plus className="h-4 w-4" />
+              <span>{showAddForm ? 'Chiudi modulo' : 'Nuova conoscenza'}</span>
             </button>
-          )}
-        </div>
+            {onResetBaseline && !compact && (
+              <button
+                type="button"
+                onClick={() => void onResetBaseline()}
+                className="min-h-[40px] inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-[#161E31] px-3 py-2 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2942] transition-colors cursor-pointer whitespace-nowrap"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span>Ripristina base verificata</span>
+              </button>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Add new knowledge entry */}
-      {showAddForm && (
+      {!readOnly && showAddForm && (
         <form
           onSubmit={(e) => void handleCreate(e)}
           className="rounded-xl border border-[#4F6DF5]/35 bg-[#0E1420] p-4 space-y-3"
@@ -508,14 +512,16 @@ export const TechnicalKnowledgePanel: React.FC<TechnicalKnowledgePanelProps> = (
                         <ChevronDown className="h-4 w-4" />
                       )}
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteEntry(entry.id)}
-                      className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[#7D8DA8] hover:bg-white/5 hover:text-red-400 cursor-pointer"
-                      aria-label={`Elimina ${entry.title}`}
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
+                    {!readOnly && (
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteEntry(entry.id)}
+                        className="min-h-[36px] min-w-[36px] inline-flex items-center justify-center rounded-lg text-[#7D8DA8] hover:bg-white/5 hover:text-red-400 cursor-pointer"
+                        aria-label={`Elimina ${entry.title}`}
+                      >
+                        <Trash2 className="h-4 w-4" />
+                      </button>
+                    )}
                   </div>
                 </div>
 
@@ -646,64 +652,66 @@ export const TechnicalKnowledgePanel: React.FC<TechnicalKnowledgePanelProps> = (
 
                         <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-t border-white/6 text-[11px] text-[#7D8DA8]">
                           <span>Fonti: {entry.sourceRefs.join(' · ')}</span>
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            {entry.verificationStatus === 'documented_unverified' && (
+                          {!readOnly && (
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              {entry.verificationStatus === 'documented_unverified' && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onUpdateEntry(entry.id, {
+                                      verificationStatus: 'tested_experimentally',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 px-2.5 py-1 text-sky-300 hover:bg-sky-500/10 cursor-pointer"
+                                >
+                                  <FlaskConical className="h-3 w-3" />
+                                  <span>Testata sperimentalmente</span>
+                                </button>
+                              )}
+                              {(entry.verificationStatus === 'documented_unverified' ||
+                                entry.verificationStatus === 'tested_experimentally') && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void onUpdateEntry(entry.id, {
+                                      verificationStatus: 'verified_in_sandbox',
+                                    })
+                                  }
+                                  className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 px-2.5 py-1 text-emerald-300 hover:bg-emerald-500/10 cursor-pointer"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  <span>Segna verificata</span>
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() =>
                                   void onUpdateEntry(entry.id, {
-                                    verificationStatus: 'tested_experimentally',
+                                    isObsolete: !entry.isObsolete,
+                                    obsoleteReason: !entry.isObsolete
+                                      ? 'Segnata manualmente come superata'
+                                      : undefined,
                                   })
                                 }
-                                className="inline-flex items-center gap-1 rounded-lg border border-sky-500/35 px-2.5 py-1 text-sky-300 hover:bg-sky-500/10 cursor-pointer"
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1 text-[#CBD5E1] hover:bg-white/5 cursor-pointer"
                               >
-                                <FlaskConical className="h-3 w-3" />
-                                <span>Testata sperimentalmente</span>
+                                <Archive className="h-3 w-3 text-amber-300" />
+                                <span>{entry.isObsolete ? 'Ripristina attiva' : 'Segna obsoleta'}</span>
                               </button>
-                            )}
-                            {(entry.verificationStatus === 'documented_unverified' ||
-                              entry.verificationStatus === 'tested_experimentally') && (
                               <button
                                 type="button"
-                                onClick={() =>
-                                  void onUpdateEntry(entry.id, {
-                                    verificationStatus: 'verified_in_sandbox',
-                                  })
-                                }
-                                className="inline-flex items-center gap-1 rounded-lg border border-emerald-500/35 px-2.5 py-1 text-emerald-300 hover:bg-emerald-500/10 cursor-pointer"
+                                onClick={() => {
+                                  setEditingId(entry.id);
+                                  setEditUsageGuide(entry.usageGuide);
+                                  setEditLocalAlt(entry.localAutonomousAlternative);
+                                }}
+                                className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1 text-[#CBD5E1] hover:bg-white/5 cursor-pointer"
                               >
-                                <Check className="h-3 w-3" />
-                                <span>Segna verificata</span>
+                                <ShieldCheck className="h-3 w-3 text-[#8CA4FF]" />
+                                <span>Aggiorna</span>
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                void onUpdateEntry(entry.id, {
-                                  isObsolete: !entry.isObsolete,
-                                  obsoleteReason: !entry.isObsolete
-                                    ? 'Segnata manualmente come superata'
-                                    : undefined,
-                                })
-                              }
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1 text-[#CBD5E1] hover:bg-white/5 cursor-pointer"
-                            >
-                              <Archive className="h-3 w-3 text-amber-300" />
-                              <span>{entry.isObsolete ? 'Ripristina attiva' : 'Segna obsoleta'}</span>
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditingId(entry.id);
-                                setEditUsageGuide(entry.usageGuide);
-                                setEditLocalAlt(entry.localAutonomousAlternative);
-                              }}
-                              className="inline-flex items-center gap-1 rounded-lg border border-white/12 px-2.5 py-1 text-[#CBD5E1] hover:bg-white/5 cursor-pointer"
-                            >
-                              <ShieldCheck className="h-3 w-3 text-[#8CA4FF]" />
-                              <span>Aggiorna</span>
-                            </button>
-                          </div>
+                            </div>
+                          )}
                         </div>
                       </>
                     )}

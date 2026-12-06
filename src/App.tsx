@@ -1,17 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import {
+  AlertCircle,
   ArrowDownCircle,
   Brain,
+  CheckCircle2,
   Code2,
   FolderKanban,
   Image as ImageIcon,
   Layers,
   Loader2,
   LogOut,
+  MailCheck,
   MessageSquare,
   Mic,
   PanelLeftOpen,
   PanelRightOpen,
+  RefreshCw,
 } from 'lucide-react';
 import { useNovaBrain } from './hooks/useNovaBrain';
 import { useFirebaseSync } from './hooks/useFirebaseSync';
@@ -160,9 +164,77 @@ export default function App() {
         onChangeKeepConnected={cloudSync.setKeepConnected}
         isLoading={cloudSync.roleLoading}
         errorMessage={cloudSync.cloudError}
+        infoMessage={cloudSync.authNotice}
         onSignInWithGoogle={cloudSync.signInWithGoogle}
         onSignInWithEmail={cloudSync.signInWithEmail}
+        onRegisterWithEmail={cloudSync.registerWithEmail}
+        onSendPasswordReset={cloudSync.sendPasswordReset}
       />
+    );
+  }
+
+  if (!cloudSync.emailVerified) {
+    return (
+      <div className="min-h-screen bg-[#0B0F19] text-[#EDF1FA] flex flex-col justify-center px-4 py-8 sm:px-6">
+        <div className="mx-auto w-full max-w-md rounded-2xl border border-white/10 bg-[#121826] p-6 sm:p-7 space-y-5">
+          <div className="flex items-start gap-3">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-300">
+              <MailCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-base font-semibold text-[#EDF1FA]">
+                Verifica la tua email per attivare l’Account Prova
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-[#9BAAC4]">
+                Abbiamo inviato un link di conferma a{' '}
+                <strong className="text-[#EDF1FA]">{cloudSync.user.email}</strong>. Apri il link nella tua posta (controlla anche Spam) e poi premi il pulsante qui sotto per entrare in NOVA.
+              </p>
+            </div>
+          </div>
+
+          {cloudSync.authNotice && (
+            <div className="flex items-start gap-2 rounded-xl border border-emerald-500/35 bg-emerald-950/30 px-3.5 py-2.5 text-xs text-emerald-100">
+              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-400" />
+              <span>{cloudSync.authNotice}</span>
+            </div>
+          )}
+
+          {cloudSync.cloudError && (
+            <div className="flex items-start gap-2 rounded-xl border border-rose-500/35 bg-rose-950/30 px-3.5 py-2.5 text-xs text-rose-100">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-400" />
+              <span>{cloudSync.cloudError}</span>
+            </div>
+          )}
+
+          <div className="space-y-2.5">
+            <button
+              type="button"
+              onClick={() => void cloudSync.reloadUserSession()}
+              className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-emerald-500 transition-colors cursor-pointer"
+            >
+              <RefreshCw className="h-4 w-4" />
+              <span>Ho verificato l’email · Entra in NOVA</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void cloudSync.resendVerificationEmail()}
+              className="w-full min-h-[42px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/12 bg-[#161E31] px-4 py-2 text-xs font-medium text-[#CBD5E1] hover:bg-[#1E2942] transition-colors cursor-pointer"
+            >
+              <span>Invia di nuovo il link di verifica</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => void cloudSync.signOutUser()}
+              className="w-full min-h-[40px] inline-flex items-center justify-center gap-2 rounded-xl border border-white/10 bg-transparent px-4 py-2 text-xs text-[#9BAAC4] hover:text-white transition-colors cursor-pointer"
+            >
+              <LogOut className="h-3.5 w-3.5" />
+              <span>Esci e cambia account</span>
+            </button>
+          </div>
+        </div>
+      </div>
     );
   }
 
@@ -373,6 +445,7 @@ export default function App() {
 
         {page === 'app_builder' && (
           <AppBuilderView
+            isManager={isManager}
             loaded={appBuilder.loaded}
             projects={appBuilder.projects}
             activeProject={appBuilder.activeProject}
@@ -453,6 +526,7 @@ export default function App() {
 
         {page === 'memory' && (
           <MemoryView
+            isManager={isManager}
             brain={brain}
             initialSearchQuery={memoryFilterHint}
             cloudSync={{

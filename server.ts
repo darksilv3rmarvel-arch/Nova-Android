@@ -709,8 +709,8 @@ export async function createNovaApp(options: CreateNovaAppOptions = {}) {
     });
   });
 
-  // Fixed Test Slot Publishing Bridge (/api/publish & /slots/:slot)
-  app.post('/api/publish', authGuards.requireAuth, (req: Request, res: Response) => {
+  // Fixed Test Slot Publishing Bridge (/api/publish & /slots/:slot) — MANAGER only write
+  app.post('/api/publish', authGuards.requireAuth, authGuards.requireManager, (req: Request, res: Response) => {
     const rawSlot = typeof req.body?.slot === 'string' && req.body.slot.trim() ? req.body.slot : 'android-test';
     const rawHtml =
       typeof req.body?.html === 'string'
@@ -1410,7 +1410,10 @@ export async function createNovaApp(options: CreateNovaAppOptions = {}) {
         conversationDigest
       );
       const publicBaseUrl = resolvePublicBaseUrl(req);
-      const chatTools = [{ functionDeclarations: [publishAppToSlotDeclaration] }];
+      const canPublishSlots = req.novaAuth?.role === 'MANAGER';
+      const chatTools = canPublishSlots
+        ? [{ functionDeclarations: [publishAppToSlotDeclaration] }]
+        : undefined;
 
       const preferredModelRaw =
         typeof req.body?.preferredModel === 'string' ? req.body.preferredModel : 'auto';
@@ -1579,6 +1582,19 @@ export async function createNovaApp(options: CreateNovaAppOptions = {}) {
         const responseParts: Part[] = [];
         for (const call of roundFunctionCalls) {
           if (call.name === 'publish_app_to_slot') {
+            if (!canPublishSlots) {
+              responseParts.push({
+                functionResponse: {
+                  id: call.id,
+                  name: 'publish_app_to_slot',
+                  response: {
+                    success: false,
+                    error: 'Operazione riservata al ruolo MANAGER.',
+                  },
+                },
+              });
+              continue;
+            }
             const args = (call.args || {}) as Record<string, unknown>;
             const rawSlot =
               typeof args.slot === 'string' && args.slot.trim() ? args.slot.trim() : 'android-test';
@@ -1713,8 +1729,8 @@ export async function createNovaApp(options: CreateNovaAppOptions = {}) {
     }
   });
 
-  // Natural Language App Creation & Modification (Code Lab)
-  app.post('/api/code/assist', authGuards.requireAuth, async (req: Request, res: Response) => {
+  // Natural Language App Creation & Modification (Code Lab) — MANAGER only
+  app.post('/api/code/assist', authGuards.requireAuth, authGuards.requireManager, async (req: Request, res: Response) => {
     try {
       const prompt = typeof req.body?.prompt === 'string' ? req.body.prompt.trim() : '';
       const currentCode = typeof req.body?.currentCode === 'string' ? req.body.currentCode : '';

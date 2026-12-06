@@ -11,6 +11,7 @@ import {
   GitCommitHorizontal,
   History,
   Loader2,
+  Lock,
   Play,
   RefreshCw,
   RotateCcw,
@@ -260,6 +261,7 @@ export const CodeLabView: React.FC<CodeLabViewProps> = ({
   }, [brain.code, brain.filename, brain.language]);
 
   const handleSaveManual = () => {
+    if (!isManager) return;
     const savedName = brain.filename || 'progetto.txt';
     onPushSnapshot({
       code: brain.code,
@@ -299,6 +301,7 @@ export const CodeLabView: React.FC<CodeLabViewProps> = ({
   };
 
   const handleAskAi = async (customPrompt?: string) => {
+    if (!isManager) return;
     const prompt = (customPrompt ?? aiPrompt).trim();
     if (!prompt || isGenerating) return;
     if (!customPrompt) setAiPrompt('');
@@ -350,6 +353,7 @@ export const CodeLabView: React.FC<CodeLabViewProps> = ({
   };
 
   const restoreSnapshot = (snap: CodeSnapshot) => {
+    if (!isManager) return;
     onUpdateCodeState({
       code: snap.code,
       filename: snap.filename,
@@ -531,64 +535,73 @@ export const CodeLabView: React.FC<CodeLabViewProps> = ({
         </section>
       )}
 
-      {/* Natural Language AI Builder Bar */}
-      <section className="rounded-2xl border border-white/10 bg-[#121826] p-4 sm:p-5 space-y-3">
-        <div className="flex flex-col sm:flex-row gap-2.5">
-          <input
-            type="text"
-            value={aiPrompt}
-            onChange={(e) => setAiPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') handleAskAi();
-            }}
-            placeholder="Es: Crea un timer Pomodoro elegante con notifiche visive e suoni..."
-            className="min-h-[44px] flex-1 rounded-xl border border-white/12 bg-[#0E1420] px-4 py-2.5 text-sm text-[#EDF1FA] placeholder:text-[#64748B] focus:border-[#4F6DF5] focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={() => handleAskAi()}
-            disabled={isGenerating || !aiPrompt.trim()}
-            className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F6DF5] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5F7BFF] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-          >
-            {isGenerating ? (
-              <Loader2 className="h-4 w-4 animate-spin" />
-            ) : (
-              <Wand2 className="h-4 w-4" />
-            )}
-            <span>{isGenerating ? 'Generazione...' : 'Crea o Modifica con AI'}</span>
-          </button>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-[#9BAAC4]">Idee rapide:</span>
-          {[
-            'Crea una calcolatrice scientifica scura',
-            'Crea un convertitore di valute e unità',
-            'Migliora grafica, animazioni e responsività mobile',
-          ].map((idea) => (
+      {/* Natural Language AI Builder Bar (Manager-only) or Read-Only Notice (User) */}
+      {isManager ? (
+        <section className="rounded-2xl border border-white/10 bg-[#121826] p-4 sm:p-5 space-y-3">
+          <div className="flex flex-col sm:flex-row gap-2.5">
+            <input
+              type="text"
+              value={aiPrompt}
+              onChange={(e) => setAiPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') handleAskAi();
+              }}
+              placeholder="Es: Crea un timer Pomodoro elegante con notifiche visive e suoni..."
+              className="min-h-[44px] flex-1 rounded-xl border border-white/12 bg-[#0E1420] px-4 py-2.5 text-sm text-[#EDF1FA] placeholder:text-[#64748B] focus:border-[#4F6DF5] focus:outline-none"
+            />
             <button
-              key={idea}
               type="button"
-              onClick={() => handleAskAi(idea)}
-              disabled={isGenerating}
-              className="rounded-lg border border-white/8 bg-[#161E31] px-2.5 py-1 text-xs text-[#CBD5E1] hover:border-[#4F6DF5]/50 hover:text-white transition-colors cursor-pointer"
+              onClick={() => handleAskAi()}
+              disabled={isGenerating || !aiPrompt.trim()}
+              className="min-h-[44px] inline-flex items-center justify-center gap-2 rounded-xl bg-[#4F6DF5] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#5F7BFF] disabled:opacity-50 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
-              {idea}
+              {isGenerating ? (
+                <Loader2 className="h-4 w-4 animate-spin" />
+              ) : (
+                <Wand2 className="h-4 w-4" />
+              )}
+              <span>{isGenerating ? 'Generazione...' : 'Crea o Modifica con AI'}</span>
             </button>
-          ))}
-        </div>
+          </div>
 
-        {aiMessage && (
-          <div className="rounded-xl border border-[#4F6DF5]/35 bg-[#18233E] px-4 py-2.5 text-xs text-[#CBD8FF]">
-            {aiMessage}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs text-[#9BAAC4]">Idee rapide:</span>
+            {[
+              'Crea una calcolatrice scientifica scura',
+              'Crea un convertitore di valute e unità',
+              'Migliora grafica, animazioni e responsività mobile',
+            ].map((idea) => (
+              <button
+                key={idea}
+                type="button"
+                onClick={() => handleAskAi(idea)}
+                disabled={isGenerating}
+                className="rounded-lg border border-white/8 bg-[#161E31] px-2.5 py-1 text-xs text-[#CBD5E1] hover:border-[#4F6DF5]/50 hover:text-white transition-colors cursor-pointer"
+              >
+                {idea}
+              </button>
+            ))}
           </div>
-        )}
-        {errorMsg && (
-          <div className="rounded-xl border border-red-500/35 bg-red-950/40 px-4 py-2.5 text-xs text-red-200">
-            {errorMsg}
-          </div>
-        )}
-      </section>
+
+          {aiMessage && (
+            <div className="rounded-xl border border-[#4F6DF5]/35 bg-[#18233E] px-4 py-2.5 text-xs text-[#CBD8FF]">
+              {aiMessage}
+            </div>
+          )}
+          {errorMsg && (
+            <div className="rounded-xl border border-red-500/35 bg-red-950/40 px-4 py-2.5 text-xs text-red-200">
+              {errorMsg}
+            </div>
+          )}
+        </section>
+      ) : (
+        <section className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-950/20 px-4 py-3 text-xs text-amber-100">
+          <Lock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" />
+          <span>
+            Modalità Utente Prova (Sola lettura codice): puoi provare l’anteprima dal vivo ed esportare il file, mentre le modifiche al codice sorgente e il generatore AI sono riservati all’account Manager.
+          </span>
+        </section>
+      )}
 
       {/* Mobile Pane Toggle */}
       <div className="flex lg:hidden rounded-xl border border-white/10 bg-[#121826] p-1">
@@ -626,15 +639,22 @@ export const CodeLabView: React.FC<CodeLabViewProps> = ({
             <input
               type="text"
               aria-label="Nome file"
+              readOnly={!isManager}
+              disabled={!isManager}
               value={brain.filename}
-              onChange={(e) => onUpdateCodeState({ filename: e.target.value })}
-              className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#161E31] px-3 py-1.5 text-xs font-mono text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none"
+              onChange={(e) => {
+                if (isManager) onUpdateCodeState({ filename: e.target.value });
+              }}
+              className="min-w-[140px] flex-1 rounded-lg border border-white/10 bg-[#161E31] px-3 py-1.5 text-xs font-mono text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none disabled:opacity-70"
             />
             <select
               aria-label="Linguaggio"
+              disabled={!isManager}
               value={brain.language}
-              onChange={(e) => onUpdateCodeState({ language: e.target.value as CodeLanguage })}
-              className="rounded-lg border border-white/10 bg-[#161E31] px-2.5 py-1.5 text-xs text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none"
+              onChange={(e) => {
+                if (isManager) onUpdateCodeState({ language: e.target.value as CodeLanguage });
+              }}
+              className="rounded-lg border border-white/10 bg-[#161E31] px-2.5 py-1.5 text-xs text-[#EDF1FA] focus:border-[#4F6DF5] focus:outline-none disabled:opacity-70"
             >
               {LANGUAGES.map((l) => (
                 <option key={l} value={l}>
@@ -642,14 +662,16 @@ export const CodeLabView: React.FC<CodeLabViewProps> = ({
                 </option>
               ))}
             </select>
-            <button
-              type="button"
-              onClick={handleSaveManual}
-              className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#161E31] px-3 py-1.5 text-xs font-medium text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer"
-            >
-              {savedToast ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : null}
-              <span>{savedToast ? 'Salvato' : 'Salva'}</span>
-            </button>
+            {isManager && (
+              <button
+                type="button"
+                onClick={handleSaveManual}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-white/10 bg-[#161E31] px-3 py-1.5 text-xs font-medium text-[#EDF1FA] hover:bg-[#1E2942] cursor-pointer"
+              >
+                {savedToast ? <Check className="h-3.5 w-3.5 text-emerald-400" /> : null}
+                <span>{savedToast ? 'Salvato' : 'Salva'}</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={handleDownload}
@@ -662,14 +684,17 @@ export const CodeLabView: React.FC<CodeLabViewProps> = ({
 
           <textarea
             value={brain.code}
-            onChange={(e) => onUpdateCodeState({ code: e.target.value })}
+            readOnly={!isManager}
+            onChange={(e) => {
+              if (isManager) onUpdateCodeState({ code: e.target.value });
+            }}
             spellCheck={false}
             aria-label="Editor di codice"
             className="h-[460px] w-full resize-none bg-[#0B0F19] p-4 font-mono text-xs sm:text-sm leading-relaxed text-[#E2E8F0] focus:outline-none"
           />
 
           {/* Snapshot History */}
-          {brain.codeHistory && brain.codeHistory.length > 0 && (
+          {isManager && brain.codeHistory && brain.codeHistory.length > 0 && (
             <div className="border-t border-white/8 bg-[#0F1522] p-3">
               <div className="flex items-center gap-2 text-xs text-[#9BAAC4] mb-2">
                 <History className="h-3.5 w-3.5" />

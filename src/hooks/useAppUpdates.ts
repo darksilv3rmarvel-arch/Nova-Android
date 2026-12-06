@@ -174,7 +174,7 @@ export function useAppUpdates(user: User | null) {
         }
       }
 
-      if (user) {
+      if (user && user.emailVerified) {
         const params = new URLSearchParams({
           installedVersionCode: String(info.versionCode),
           installedVersionName: info.versionName,
@@ -248,7 +248,7 @@ export function useAppUpdates(user: User | null) {
 
   // Real-time Firestore listener on Manager-approved release (works across server restarts)
   useEffect(() => {
-    if (!user) {
+    if (!user || !user.emailVerified) {
       setApprovedRelease(null);
       setUpdateAvailable(false);
       return;
