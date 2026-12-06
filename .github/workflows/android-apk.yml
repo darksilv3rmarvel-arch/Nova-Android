@@ -1,0 +1,236 @@
+name: Build NOVA AI Android APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_variant:
+        description: 'Tipo di APK da generare (debug per test iniziale, release firmato con Secrets)'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+      create_release:
+        description: 'Crea una GitHub Release privata con il file APK allegato'
+        required: false
+        default: false
+        type: boolean
+      version_name:
+        description: 'Nome versione opzionale (es. 1.0.1; vuoto = automatico)'
+        required: false
+        default: ''
+        type: string
+      version_code_override:
+        description: 'versionCode manuale opzionale (>= 1; vuoto = progressivo automatico)'
+        required: false
+        default: ''
+        type: string
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-apk-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-android-apk:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine build metadata and signing mode
+        id: meta
+        env:
+          INPUT_VARIANT: ${{ inputs.build_variant }}
+          INPUT_CREATE_RELEASE: ${{ inputs.create_release }}
+          INPUT_VERSION_NAME: ${{ inputs.version_name }}
+          INPUT_VERSION_CODE: ${{ inputs.version_code_override }}
+          OFFSET_VAR: ${{ vars.ANDROID_VERSION_CODE_OFFSET }}
+          HAS_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 != '' && secrets.ANDROID_KEYSTORE_PASSWORD != '' && secrets.ANDROID_KEY_ALIAS != '' && secrets.ANDROID_KEY_PASSWORD != '' }}
+        run: |
+          set -euo pipefail
+
+          OFFSET="${OFFSET_VAR:-0}"
+          if ! [[ "${OFFSET}" =~ ^[0-9]+$ ]]; then
+            OFFSET=0
+          fi
+
+          AUTO_CODE=$((OFFSET + GITHUB_RUN_NUMBER))
+          if [ -n "${INPUT_VERSION_CODE}" ] && [[ "${INPUT_VERSION_CODE}" =~ ^[0-9]+$ ]] && [ "${INPUT_VERSION_CODE}" -ge 1 ]; then
+            VERSION_CODE="${INPUT_VERSION_CODE}"
+          else
+            VERSION_CODE="${AUTO_CODE}"
+          fi
+
+          if [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            TAG_NAME="${GITHUB_REF_NAME}"
+            CLEAN_VER="${TAG_NAME#v}"
+            VERSION_NAME="${CLEAN_VER:-1.0.${VERSION_CODE}}"
+            CREATE_RELEASE="true"
+            RELEASE_TAG="${TAG_NAME}"
+            if [ "${HAS_KEYSTORE}" = "true" ]; then
+              VARIANT="release"
+            else
+              VARIANT="debug"
+            fi
+          else
+            VARIANT="${INPUT_VARIANT:-debug}"
+            if [ -n "${INPUT_VERSION_NAME}" ]; then
+              VERSION_NAME="${INPUT_VERSION_NAME}"
+            else
+              VERSION_NAME="1.0.${VERSION_CODE}"
+            fi
+            if [ "${INPUT_CREATE_RELEASE}" = "true" ]; then
+              CREATE_RELEASE="true"
+              RELEASE_TAG="v${VERSION_NAME}-b${VERSION_CODE}"
+            else
+              CREATE_RELEASE="false"
+              RELEASE_TAG=""
+            fi
+          fi
+
+          APK_FILENAME="NOVA-AI-v${VERSION_NAME}-c${VERSION_CODE}-${VARIANT}.apk"
+
+          echo "variant=${VARIANT}" >> "$GITHUB_OUTPUT"
+          echo "version_code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
+          echo "version_name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "create_release=${CREATE_RELEASE}" >> "$GITHUB_OUTPUT"
+          echo "release_tag=${RELEASE_TAG}" >> "$GITHUB_OUTPUT"
+          echo "apk_filename=${APK_FILENAME}" >> "$GITHUB_OUTPUT"
+
+      - name: Verify signing secrets when release APK is requested
+        if: steps.meta.outputs.variant == 'release'
+        env:
+          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KS_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KS_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KS_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "${KS_B64}" ] || [ -z "${KS_PASS}" ] || [ -z "${KS_ALIAS}" ] || [ -z "${KS_KEY_PASS}" ]; then
+            echo "::error::Per generare un APK release firmato in modo stabile è necessario configurare i 4 GitHub Actions Secrets: ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS, ANDROID_KEY_PASSWORD."
+            exit 1
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install npm dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install
+          fi
+
+      - name: TypeScript typecheck
+        run: npm run lint
+
+      - name: Build Vite Web & PWA bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://ais-pre-2c47a44gjjwzjyj7iwxdcq-774265017110.europe-west2.run.app' }}
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Setup Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Ensure Android SDK Platform 36 & Build-Tools
+        run: |
+          SDKMANAGER="${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools/latest/bin/sdkmanager"
+          if [ -x "${SDKMANAGER}" ]; then
+            yes | "${SDKMANAGER}" --licenses >/dev/null 2>&1 || true
+            "${SDKMANAGER}" "platforms;android-36" "build-tools;36.0.0"
+          else
+            echo "::warning::sdkmanager non trovato in ANDROID_HOME; Gradle tenterà il download automatico se necessario."
+          fi
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Build Android APK via Gradle
+        working-directory: android
+        env:
+          BUILD_VARIANT: ${{ steps.meta.outputs.variant }}
+          NOVA_VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+          NOVA_VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          APK_FILENAME: ${{ steps.meta.outputs.apk_filename }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          chmod +x gradlew
+
+          KEYSTORE_FILE="${RUNNER_TEMP}/nova-release-signing.keystore"
+          OUT_DIR="${RUNNER_TEMP}/apk-out"
+          mkdir -p "${OUT_DIR}"
+
+          cleanup() {
+            rm -f "${KEYSTORE_FILE}"
+          }
+          trap cleanup EXIT
+
+          if [ "${BUILD_VARIANT}" = "release" ]; then
+            printf '%s' "${ANDROID_KEYSTORE_BASE64}" | tr -d '[:space:]' | base64 --decode > "${KEYSTORE_FILE}"
+            export ANDROID_KEYSTORE_PATH="${KEYSTORE_FILE}"
+            ./gradlew assembleRelease \
+              -PNOVA_VERSION_CODE="${NOVA_VERSION_CODE}" \
+              -PNOVA_VERSION_NAME="${NOVA_VERSION_NAME}" \
+              --no-daemon
+            cp "app/build/outputs/apk/release/app-release.apk" "${OUT_DIR}/${APK_FILENAME}"
+          else
+            ./gradlew assembleDebug \
+              -PNOVA_VERSION_CODE="${NOVA_VERSION_CODE}" \
+              -PNOVA_VERSION_NAME="${NOVA_VERSION_NAME}" \
+              --no-daemon
+            cp "app/build/outputs/apk/debug/app-debug.apk" "${OUT_DIR}/${APK_FILENAME}"
+          fi
+
+      - name: Upload APK as GitHub Actions Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.apk_filename }}
+          path: ${{ runner.temp }}/apk-out/${{ steps.meta.outputs.apk_filename }}
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Create or update GitHub Release with APK
+        if: steps.meta.outputs.create_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ steps.meta.outputs.release_tag }}
+          APK_PATH: ${{ runner.temp }}/apk-out/${{ steps.meta.outputs.apk_filename }}
+          VARIANT: ${{ steps.meta.outputs.variant }}
+          VERSION_NAME: ${{ steps.meta.outputs.version_name }}
+          VERSION_CODE: ${{ steps.meta.outputs.version_code }}
+        run: |
+          set -euo pipefail
+          NOTES="Build Android NOVA AI (${VARIANT}) — versione ${VERSION_NAME} (versionCode ${VERSION_CODE})."
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" "${APK_PATH}" --clobber
+          elif [[ "${GITHUB_REF}" == refs/tags/* ]]; then
+            gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+              --title "NOVA AI ${VERSION_NAME} (${VARIANT})" \
+              --notes "${NOTES}"
+          else
+            gh release create "${RELEASE_TAG}" "${APK_PATH}" \
+              --target "${GITHUB_SHA}" \
+              --title "NOVA AI ${VERSION_NAME} (${VARIANT})" \
+              --notes "${NOTES}"
+          fi
